@@ -1,0 +1,18 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Paste {
+  id        String    @id @db.VarChar(21)
+  content   String    @db.Text
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz
+  maxViews  Int?      @map("max_views")
+  viewCount Int       @default(0) @map("view_count")
+
+  @@map("pastes")
+}
