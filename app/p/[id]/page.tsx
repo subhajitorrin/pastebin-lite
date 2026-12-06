@@ -1,65 +1,32 @@
-"use client";
-
-import { Suspense, useEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { headers } from "next/headers";
 import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getCurrentTime, retrievePaste } from "@/lib/paste-service";
+import { pasteIdSchema } from "@/lib/validation";
+import { CopyButton } from "./copy-button";
 
-interface PasteData {
-  id: string;
-  content: string;
-  createdAt: string;
-  expiresAt: string | null;
-  maxViews: number | null;
-  viewCount: number;
-}
+export const instant = false;
 
-function PasteViewer() {
-  const params = useParams<{ id: string }>();
-  const id = params?.id;
-
-  const [paste, setPaste] = useState<PasteData | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [copied, setCopied] = useState(false);
-  const fetchedIdRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!id || fetchedIdRef.current === id) return;
-    fetchedIdRef.current = id;
-
-    async function fetchPaste() {
-      setIsLoading(true);
-      setError(null);
-      try {
-        const response = await fetch(`/api/pastes/${encodeURIComponent(id)}`);
-        const data = await response.json();
-
-        if (!response.ok) {
-          setError(data.error ?? "This paste is unavailable.");
-          return;
-        }
-
-        setPaste(data);
-      } catch {
-        setError("Failed to load paste. Please try again.");
-      } finally {
-        setIsLoading(false);
-      }
-    }
-
-    fetchPaste();
-  }, [id]);
-
-  async function handleCopyContent() {
-    if (!paste) return;
-    try {
-      await navigator.clipboard.writeText(paste.content);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setError("Failed to copy content to clipboard.");
-    }
+export default async function PastePage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const parsedId = pasteIdSchema.safeParse(id);
+  if (!parsedId.success) {
+    notFound();
   }
+
+  const requestHeaders = await headers();
+  const now = getCurrentTime(requestHeaders);
+  const result = await retrievePaste(parsedId.data, now);
+
+  if (result.status !== "ok") {
+    notFound();
+  }
+
+  const { paste } = result;
 
   return (
     <main className="min-h-screen bg-zinc-50 text-zinc-900">
@@ -79,71 +46,26 @@ function PasteViewer() {
           </Link>
         </header>
 
-        {isLoading ? (
-          <div className="rounded-lg border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-500 shadow-xs">
-            Loading paste...
-          </div>
-        ) : error ? (
-          <div className="rounded-lg border border-zinc-200 bg-white p-8 text-center shadow-xs">
-            <h1 className="text-base font-medium text-zinc-900">
-              Paste Unavailable
-            </h1>
-            <p className="mt-2 text-sm text-zinc-600">{error}</p>
-            <div className="mt-6">
-              <Link
-                href="/"
-                className="inline-block rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
-              >
-                Create New Paste
-              </Link>
-            </div>
-          </div>
-        ) : paste ? (
-          <section className="rounded-lg border border-zinc-200 bg-white shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-5 py-3.5">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500">
+        <section className="rounded-lg border border-zinc-200 bg-white shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-5 py-3.5">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500">
+              <span>
+                Views: {paste.viewCount}
+                {paste.maxViews !== null ? ` / ${paste.maxViews}` : ""}
+              </span>
+              {paste.expires_at && (
                 <span>
-                  Views: {paste.viewCount}
-                  {paste.maxViews !== null ? ` / ${paste.maxViews}` : ""}
+                  Expires: {new Date(paste.expires_at).toLocaleString()}
                 </span>
-                {paste.expiresAt && (
-                  <span>
-                    Expires: {new Date(paste.expiresAt).toLocaleString()}
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={handleCopyContent}
-                className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
-              >
-                {copied ? "Copied" : "Copy Content"}
-              </button>
+              )}
             </div>
-            <pre className="overflow-x-auto p-5 font-mono text-sm leading-relaxed whitespace-pre-wrap break-words text-zinc-800">
-              {paste.content}
-            </pre>
-          </section>
-        ) : null}
+            <CopyButton content={paste.content} />
+          </div>
+          <pre className="overflow-x-auto p-5 font-mono text-sm leading-relaxed whitespace-pre-wrap break-words text-zinc-800">
+            {paste.content}
+          </pre>
+        </section>
       </div>
     </main>
-  );
-}
-
-export default function PastePage() {
-  return (
-    <Suspense
-      fallback={
-        <main className="min-h-screen bg-zinc-50 text-zinc-900">
-          <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-            <div className="rounded-lg border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-500 shadow-xs">
-              Loading paste...
-            </div>
-          </div>
-        </main>
-      }
-    >
-      <PasteViewer />
-    </Suspense>
   );
 }

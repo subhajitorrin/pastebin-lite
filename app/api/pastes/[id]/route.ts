@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { retrievePaste } from "@/lib/paste-service";
+import { getCurrentTime, retrievePaste } from "@/lib/paste-service";
 import { pasteIdSchema } from "@/lib/validation";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
@@ -14,21 +14,28 @@ export async function GET(
   }
 
   try {
-    const result = await retrievePaste(parsedId.data);
+    const now = getCurrentTime(request.headers);
+    const result = await retrievePaste(parsedId.data, now);
 
-    switch (result.status) {
-      case "ok":
-        return NextResponse.json(result.paste, { status: 200 });
-      case "not_found":
-        return NextResponse.json({ error: "Paste not found" }, { status: 404 });
-      case "expired":
-        return NextResponse.json({ error: "Paste has expired" }, { status: 410 });
-      case "max_views":
-        return NextResponse.json(
-          { error: "Paste has reached its maximum view limit" },
-          { status: 410 }
-        );
+    if (result.status === "ok") {
+      return NextResponse.json(
+        {
+          content: result.paste.content,
+          remaining_views: result.paste.remaining_views,
+          expires_at: result.paste.expires_at,
+        },
+        { status: 200 }
+      );
     }
+
+    const errorMessage =
+      result.status === "not_found"
+        ? "Paste not found"
+        : result.status === "expired"
+          ? "Paste has expired"
+          : "Paste has reached its maximum view limit";
+
+    return NextResponse.json({ error: errorMessage }, { status: 404 });
   } catch (error) {
     console.error("Failed to retrieve paste:", error);
     return NextResponse.json(

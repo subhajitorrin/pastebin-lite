@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createPaste } from "@/lib/paste-service";
+import { createPaste, getCurrentTime } from "@/lib/paste-service";
 import { createPasteSchema } from "@/lib/validation";
 
 export async function POST(request: NextRequest) {
@@ -20,7 +20,8 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const { id } = await createPaste(parsed.data);
+    const now = getCurrentTime(request.headers);
+    const { id } = await createPaste(parsed.data, now);
     const url = `${request.nextUrl.origin}/p/${id}`;
 
     return NextResponse.json({ id, url }, { status: 201 });

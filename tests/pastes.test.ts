@@ -15,9 +15,10 @@ function makePostRequest(body: unknown): NextRequest {
   });
 }
 
-function makeGetRequest(id: string): NextRequest {
+function makeGetRequest(id: string, headers?: Record<string, string>): NextRequest {
   return new NextRequest(`http://localhost:3000/api/pastes/${id}`, {
     method: "GET",
+    headers,
   });
 }
 
@@ -38,32 +39,32 @@ describe("Input validation", () => {
     expect(data.error).toBeDefined();
   });
 
-  it("rejects invalid maxViews with 400", async () => {
-    const resZero = await POST(makePostRequest({ content: "hi", maxViews: 0 }));
+  it("rejects invalid max_views with 400", async () => {
+    const resZero = await POST(makePostRequest({ content: "hi", max_views: 0 }));
     expect(resZero.status).toBe(400);
 
     const resFloat = await POST(
-      makePostRequest({ content: "hi", maxViews: 1.5 })
+      makePostRequest({ content: "hi", max_views: 1.5 })
     );
     expect(resFloat.status).toBe(400);
 
-    const resNeg = await POST(makePostRequest({ content: "hi", maxViews: -3 }));
+    const resNeg = await POST(makePostRequest({ content: "hi", max_views: -3 }));
     expect(resNeg.status).toBe(400);
   });
 
-  it("rejects invalid expiration values with 400", async () => {
+  it("rejects invalid ttl_seconds with 400", async () => {
     const resZero = await POST(
-      makePostRequest({ content: "hi", expiresInMinutes: 0 })
+      makePostRequest({ content: "hi", ttl_seconds: 0 })
     );
     expect(resZero.status).toBe(400);
 
     const resNeg = await POST(
-      makePostRequest({ content: "hi", expiresInMinutes: -10 })
+      makePostRequest({ content: "hi", ttl_seconds: -10 })
     );
     expect(resNeg.status).toBe(400);
 
     const resFloat = await POST(
-      makePostRequest({ content: "hi", expiresInMinutes: 2.5 })
+      makePostRequest({ content: "hi", ttl_seconds: 2.5 })
     );
     expect(resFloat.status).toBe(400);
   });
@@ -86,11 +87,9 @@ describe.if(hasDatabase)("Pastes API with PostgreSQL", () => {
     });
     expect(getRes.status).toBe(200);
     const paste = await getRes.json();
-    expect(paste.id).toBe(created.id);
     expect(paste.content).toBe(originalContent);
-    expect(paste.expiresAt).toBeNull();
-    expect(paste.maxViews).toBeNull();
-    expect(paste.viewCount).toBe(1);
+    expect(paste.expires_at).toBeNull();
+    expect(paste.remaining_views).toBeNull();
   });
 
   it("returns 404 for a nonexistent paste", async () => {
@@ -100,9 +99,9 @@ describe.if(hasDatabase)("Pastes API with PostgreSQL", () => {
     expect(res.status).toBe(404);
   });
 
-  it("creates a paste with time-based expiration and rejects when expired", async () => {
+  it("creates a paste with ttl_seconds and rejects when expired", async () => {
     const createRes = await POST(
-      makePostRequest({ content: "Expiring soon", expiresInMinutes: 60 })
+      makePostRequest({ content: "Expiring soon", ttl_seconds: 60 })
     );
     expect(createRes.status).toBe(201);
     const { id } = await createRes.json();
@@ -113,7 +112,7 @@ describe.if(hasDatabase)("Pastes API with PostgreSQL", () => {
     });
     expect(validRes.status).toBe(200);
     const validData = await validRes.json();
-    expect(validData.expiresAt).not.toBeNull();
+    expect(validData.expires_at).not.toBeNull();
 
     // Force expiration in DB without waiting on wall-clock time
     await prisma.paste.update({
@@ -124,16 +123,16 @@ describe.if(hasDatabase)("Pastes API with PostgreSQL", () => {
     const expiredRes = await GET(makeGetRequest(id), {
       params: Promise.resolve({ id }),
     });
-    expect(expiredRes.status).toBe(410);
+    expect(expiredRes.status).toBe(404);
 
     // Failed retrieval must not increment view_count
     const dbRecord = await prisma.paste.findUnique({ where: { id } });
     expect(dbRecord?.viewCount).toBe(1);
   });
 
-  it("enforces maxViews and does not increment view_count on failed retrievals", async () => {
+  it("enforces max_views and returns 404 after limit is reached", async () => {
     const createRes = await POST(
-      makePostRequest({ content: "Limited views", maxViews: 2 })
+      makePostRequest({ content: "Limited views", max_views: 2 })
     );
     expect(createRes.status).toBe(201);
     const { id } = await createRes.json();
@@ -143,27 +142,27 @@ describe.if(hasDatabase)("Pastes API with PostgreSQL", () => {
       params: Promise.resolve({ id }),
     });
     expect(first.status).toBe(200);
-    expect((await first.json()).viewCount).toBe(1);
+    expect((await first.json()).remaining_views).toBe(1);
 
     const second = await GET(makeGetRequest(id), {
       params: Promise.resolve({ id }),
     });
     expect(second.status).toBe(200);
-    expect((await second.json()).viewCount).toBe(2);
+    expect((await second.json()).remaining_views).toBe(0);
 
     const third = await GET(makeGetRequest(id), {
       params: Promise.resolve({ id }),
     });
-    expect(third.status).toBe(410);
+    expect(third.status).toBe(404);
 
     const dbRecord = await prisma.paste.findUnique({ where: { id } });
     expect(dbRecord?.viewCount).toBe(2);
   });
 
-  it("handles concurrent requests without exceeding maxViews", async () => {
+  it("handles concurrent requests without exceeding max_views", async () => {
     const maxViews = 3;
     const createRes = await POST(
-      makePostRequest({ content: "Concurrent test", maxViews })
+      makePostRequest({ content: "Concurrent test", max_views: maxViews })
     );
     expect(createRes.status).toBe(201);
     const { id } = await createRes.json();
@@ -176,10 +175,10 @@ describe.if(hasDatabase)("Pastes API with PostgreSQL", () => {
     );
 
     const okCount = responses.filter((r) => r.status === 200).length;
-    const goneCount = responses.filter((r) => r.status === 410).length;
+    const notFoundCount = responses.filter((r) => r.status === 404).length;
 
     expect(okCount).toBe(maxViews);
-    expect(goneCount).toBe(7);
+    expect(notFoundCount).toBe(7);
 
     const dbRecord = await prisma.paste.findUnique({ where: { id } });
     expect(dbRecord?.viewCount).toBe(maxViews);
