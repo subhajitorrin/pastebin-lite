@@ -5,8 +5,6 @@ import { getCurrentTime, retrievePaste } from "@/lib/paste-service";
 import { pasteIdSchema } from "@/lib/validation";
 import { CopyButton } from "./copy-button";
 
-export const instant = false;
-
 export default async function PastePage({
   params,
 }: {
