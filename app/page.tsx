@@ -130,6 +130,7 @@ export default function HomePage() {
                 </button>
                 <Link
                   href={createdUrl}
+                  prefetch={false}
                   className="rounded-md bg-zinc-900 px-3.5 py-2 text-sm font-medium text-white hover:bg-zinc-800"
                 >
                   Open Paste
