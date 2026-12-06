@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 
@@ -21,19 +21,18 @@ function PasteViewer() {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [copied, setCopied] = useState(false);
+  const fetchedIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || fetchedIdRef.current === id) return;
+    fetchedIdRef.current = id;
 
-    let cancelled = false;
     async function fetchPaste() {
       setIsLoading(true);
       setError(null);
       try {
         const response = await fetch(`/api/pastes/${encodeURIComponent(id)}`);
         const data = await response.json();
-
-        if (cancelled) return;
 
         if (!response.ok) {
           setError(data.error ?? "This paste is unavailable.");
@@ -42,20 +41,13 @@ function PasteViewer() {
 
         setPaste(data);
       } catch {
-        if (!cancelled) {
-          setError("Failed to load paste. Please try again.");
-        }
+        setError("Failed to load paste. Please try again.");
       } finally {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
+        setIsLoading(false);
       }
     }
 
     fetchPaste();
-    return () => {
-      cancelled = true;
-    };
   }, [id]);
 
   async function handleCopyContent() {
